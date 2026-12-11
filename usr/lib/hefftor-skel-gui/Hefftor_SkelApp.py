@@ -20,7 +20,7 @@ home = expanduser("~")
 BACKUPS_CATS = []
 BACKUPS_FOLDER = []
 
-bd = ".SkelApp_Backups"
+bd = ".skelapp_backups"  # same folder the 2021 compiled build used
 
 
 class HSApp(Gtk.Window):
