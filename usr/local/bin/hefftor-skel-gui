@@ -1,3 +1,2 @@
 #!/usr/bin/env bash
-
-/usr/lib/hefftor-skel-gui/hefftor_skel_gui
+exec python3 /usr/lib/hefftor-skel-gui/Hefftor_SkelApp.py "$@"
