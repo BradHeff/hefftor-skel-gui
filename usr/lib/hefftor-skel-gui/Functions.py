@@ -285,12 +285,18 @@ def callBox(self, message, title):
     message = message
     title = title
 
-    md = Gtk.MessageDialog(parent=self, flags=0, message_type=Gtk.MessageType.INFO,
+    # Called from worker threads through GLib.idle_add. A blocking md.run()
+    # inside an idle callback left an unmapped modal dialog on bspwm that
+    # froze the main window, so show the dialog and close it on response.
+    md = Gtk.MessageDialog(transient_for=self, modal=False,
+                           message_type=Gtk.MessageType.INFO,
                            buttons=Gtk.ButtonsType.OK, text=title)
     md.format_secondary_markup(message)
-    md.run()
-    md.destroy()
-    # self.set_sensitive(True)
+    md.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
+    md.connect("response", lambda dialog, response: dialog.destroy())
+    md.show_all()
+    md.present()
+    return False
 
 
 
