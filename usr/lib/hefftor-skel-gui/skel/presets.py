@@ -26,6 +26,7 @@ class Preset:
     desktops: tuple = ANY
     special: object = None  # a function run after copying; returns an error or None
     rename: dict = field(default_factory=dict)  # skel name -> home name
+    dconf_path: str = None  # dconf settings this preset resets (saved in the backup)
 
     def pairs(self):
         """(source relative to skel, destination relative to home)"""
@@ -69,7 +70,7 @@ def all_presets():
     return [
         Preset("gnome-settings", "GNOME settings",
                "Theme, dark style, wallpaper, dock favourites, extensions and keyboard shortcuts",
-               desktops=(GNOME,), special=engine.gnome_reset),
+               desktops=(GNOME,), special=engine.gnome_reset, dconf_path="/org/gnome/"),
         Preset("bspwm", "bspwm", "Window manager settings, keyboard shortcuts (sxhkd) and scripts",
                [".config/bspwm"], WMS),
         Preset("herbstluftwm", "herbstluftwm", "Window manager settings and keyboard shortcuts",

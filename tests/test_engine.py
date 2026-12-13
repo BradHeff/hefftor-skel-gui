@@ -74,3 +74,30 @@ def test_no_backup_without_existing_files(dirs):
     (home / ".config/polybar").rmdir()
     result = engine.restore([preset("polybar")])
     assert result.ok and result.backup is None
+
+
+@pytest.fixture
+def fake_dconf(tmp_path, monkeypatch):
+    """A dconf stand-in that keeps /org/gnome/ settings in one file."""
+    state = tmp_path / "dconf-state"
+    state.write_text("[desktop/interface]\ncolor-scheme='prefer-light'\n")
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    script = bindir / "dconf"
+    script.write_text("#!/bin/sh\nS=%s\ncase \"$1\" in\n"
+                      " dump) cat \"$S\" ;;\n reset) : > \"$S\" ;;\n load) cat > \"$S\" ;;\n"
+                      "esac\n" % state)
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", "%s:%s" % (bindir, os.environ["PATH"]))
+    return state
+
+
+def test_gnome_reset_is_backed_up_and_undoable(dirs, fake_dconf):
+    result = engine.restore([preset("gnome-settings")])
+    assert result.ok and result.backup, result.summary()
+    assert fake_dconf.read_text() == ""  # reset to system defaults
+    backup = engine.list_backups()[0]
+    assert backup["dconf"] == ["/org/gnome/"]
+    undo = engine.restore_backup(backup)
+    assert undo.ok, undo.summary()
+    assert "prefer-light" in fake_dconf.read_text()

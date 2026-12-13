@@ -32,7 +32,7 @@ class SkelApp(Adw.Application):
         css.load_from_path(os.path.join(HERE, "style.css"))
         Gtk.StyleContext.add_provider_for_display(
             Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        for name, cb, accels in (("quit", lambda *_: self.quit(), ["<Ctrl>q", "<Ctrl>w"]),
+        for name, cb, accels in (("quit", self.on_quit, ["<Ctrl>q", "<Ctrl>w"]),
                                  ("about", self.on_about, None),
                                  ("open-backups", self.on_open_backups, None)):
             action = Gio.SimpleAction.new(name, None)
@@ -45,6 +45,11 @@ class SkelApp(Adw.Application):
         if not self.window:
             self.window = Window(self)
         self.window.present()
+
+    def on_quit(self, *_):
+        if self.window and self.window.refuse_if_busy():
+            return
+        self.quit()
 
     def on_open_backups(self, *_):
         os.makedirs(engine.BACKUP_DIR, exist_ok=True)

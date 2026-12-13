@@ -89,12 +89,33 @@ def new_backup_dir(now=None):
     return path
 
 
-def back_up(rels, label, result):
-    """Copy the home versions of rels into a new backup folder."""
+DCONF_FILE = "dconf-settings.json"
+
+
+def dconf_dump(path):
+    """The user's settings under a dconf path as keyfile text, or None."""
+    if not shutil.which("dconf"):
+        return None
+    p = subprocess.run(["dconf", "dump", path], capture_output=True, text=True)
+    return p.stdout if p.returncode == 0 else None
+
+
+def back_up(rels, label, result, dconf_paths=()):
+    """Copy the home versions of rels, and dconf settings, into a new backup folder."""
     existing = [r for r in rels if os.path.lexists(home_path(r))]
-    if not existing:
+    dumps = {}
+    for path in dconf_paths:
+        text = dconf_dump(path)
+        if text is None:
+            result.errors.append("Couldn't save your settings under %s" % path)
+        elif text.strip():
+            dumps[path] = text
+    if result.errors or (not existing and not dumps):
         return None
     folder = new_backup_dir()
+    if dumps:
+        with open(os.path.join(folder, DCONF_FILE), "w") as f:
+            json.dump(dumps, f, indent=1)
     saved = []
     for rel in existing:
         try:
@@ -104,7 +125,7 @@ def back_up(rels, label, result):
             result.errors.append("Backup of ~/%s failed: %s" % (rel, e.strerror or e))
     with open(os.path.join(folder, MANIFEST), "w") as f:
         json.dump({"label": label, "created": datetime.datetime.now().isoformat(timespec="seconds"),
-                   "items": saved}, f, indent=1)
+                   "items": saved, "dconf": sorted(dumps)}, f, indent=1)
     return folder
 
 
@@ -118,12 +139,12 @@ def list_backups():
         if not os.path.isdir(path):
             continue
         info = {"path": path, "name": name, "label": "Backup from the old Skel App",
-                "items": None, "created": name}
+                "items": None, "created": name, "dconf": []}
         try:
             with open(os.path.join(path, MANIFEST)) as f:
                 data = json.load(f)
             info.update(label=data.get("label", ""), items=data.get("items", []),
-                        created=data.get("created", name))
+                        created=data.get("created", name), dconf=data.get("dconf", []))
         except (OSError, ValueError):
             pass
         info["mtime"] = os.path.getmtime(path)
@@ -136,10 +157,24 @@ def restore_backup(backup, make_backup=True):
     """Put a backup's files back in the home folder."""
     result = Result()
     items = backup.get("items") or []
+    dconf_paths = backup.get("dconf") or []
     if make_backup:
-        result.backup = back_up(items, "Before restoring " + backup["name"], result)
+        result.backup = back_up(items, "Before restoring " + backup["name"], result, dconf_paths)
         if result.errors:
             return result
+    if dconf_paths:
+        try:
+            with open(os.path.join(backup["path"], DCONF_FILE)) as f:
+                dumps = json.load(f)
+        except (OSError, ValueError) as e:
+            dumps = {}
+            result.errors.append("Couldn't read the saved settings: %s" % e)
+        for path, text in dumps.items():
+            err = dconf_restore(path, text)
+            if err:
+                result.errors.append("%s: %s" % (path, err))
+            else:
+                result.restored.append("settings under " + path)
     for rel in items:
         src = os.path.join(backup["path"], rel)
         if not os.path.lexists(src):
@@ -171,8 +206,10 @@ def restore(presets, make_backup=True):
 
     if make_backup:
         rels = [dst for _, pairs in plan for _, dst in pairs]
+        dconf_paths = [p.dconf_path for p, _ in plan if getattr(p, "dconf_path", None)]
         try:
-            result.backup = back_up(rels, ", ".join(p.title for p, _ in plan), result)
+            result.backup = back_up(rels, ", ".join(p.title for p, _ in plan), result,
+                                    dconf_paths)
         except OSError as e:
             result.errors.append("Couldn't create a backup: %s" % (e.strerror or e))
         if result.errors:
@@ -194,6 +231,17 @@ def restore(presets, make_backup=True):
         if not failed:
             result.restored.append(p.title)
     return result
+
+
+def dconf_restore(path, text):
+    """Replace the user's settings under path with a saved dump."""
+    p = subprocess.run(["dconf", "reset", "-f", path], capture_output=True, text=True)
+    if p.returncode != 0:
+        return p.stderr.strip() or "dconf reset failed"
+    p = subprocess.run(["dconf", "load", path], input=text, capture_output=True, text=True)
+    if p.returncode != 0:
+        return p.stderr.strip() or "dconf load failed"
+    return None
 
 
 # ---------------------------------------------------------------- GNOME

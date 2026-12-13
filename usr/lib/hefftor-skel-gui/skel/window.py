@@ -60,10 +60,18 @@ class Window(Adw.ApplicationWindow):
         self.bottom.pack_start(self.selected_label)
         self.bottom.pack_end(self.restore_button)
         view.add_bottom_bar(self.bottom)
+        self.connect("close-request", self.on_close_request)
+
+    def on_close_request(self, *_):
+        if self.busy:
+            self.toast("Please wait until the restore has finished.")
+            return True  # keep the window open: files are half copied
+        return False
 
     # ------------------------------------------------------------ restore page
     def restore_page(self):
         page = Adw.PreferencesPage()
+        self.restore_content = page
         intro = Adw.PreferencesGroup(
             title="Put HefftorLinux defaults back",
             description="Pick what to reset to how it was when you installed. "
@@ -150,10 +158,13 @@ class Window(Adw.ApplicationWindow):
             "restore", Adw.ResponseAppearance.SUGGESTED if backup else
             Adw.ResponseAppearance.DESTRUCTIVE)
         dialog.set_default_response("cancel")
-        dialog.connect("response", lambda d, r: r == "restore" and self.run_restore(chosen, backup))
+        dialog.connect("response", lambda d, r: r == "restore" and not self.busy
+                       and self.run_restore(chosen, backup))
         dialog.present()
 
     def pick_custom(self, folder):
+        if self.refuse_if_busy():
+            return
         dialog = Gtk.FileDialog(title="Choose from " + engine.SKEL, modal=True)
         dialog.set_initial_folder(Gio.File.new_for_path(engine.SKEL))
         finish = dialog.select_folder_finish if folder else dialog.open_finish
@@ -182,7 +193,7 @@ class Window(Adw.ApplicationWindow):
             result = engine.restore(chosen, make_backup=backup)
             GLib.idle_add(self.restore_done, result)
 
-        threading.Thread(target=work, daemon=True).start()
+        threading.Thread(target=work).start()
 
     def restore_done(self, result):
         self.set_busy(False)
@@ -216,12 +227,13 @@ class Window(Adw.ApplicationWindow):
                                 subtitle="One is made every time you restore defaults.")
             self.backup_group.add(row)
         for b in items:
-            count = "old format" if b["items"] is None else "%d item%s" % (
-                len(b["items"]), "" if len(b["items"]) == 1 else "s")
+            n = len(b["items"] or []) + len(b.get("dconf") or [])
+            count = "old format" if b["items"] is None else "%d item%s" % (n, "" if n == 1 else "s")
             row = Adw.ActionRow(title=esc(b["label"] or b["name"]),
                                 subtitle=esc("%s · %s" % (b["created"].replace("T", " "), count)))
-            if b["items"]:
-                row.set_tooltip_text("\n".join("~/" + i for i in b["items"]))
+            if b["items"] or b.get("dconf"):
+                row.set_tooltip_text("\n".join(["~/" + i for i in b["items"] or []] +
+                                               ["Settings under " + d for d in b.get("dconf", [])]))
                 undo = Gtk.Button(icon_name="edit-undo-symbolic", valign=Gtk.Align.CENTER,
                                   tooltip_text="Put these files back")
                 undo.add_css_class("flat")
@@ -236,27 +248,32 @@ class Window(Adw.ApplicationWindow):
         self.backups_box.add(self.backup_group)
 
     def confirm_backup_restore(self, backup):
+        if self.refuse_if_busy():
+            return
         dialog = Adw.MessageDialog(
             transient_for=self, heading="Put this backup back?",
-            body="\n".join("• ~/" + i for i in backup["items"][:15]) +
+            body="\n".join(["• ~/" + i for i in (backup["items"] or [])[:15]] +
+                           ["• Settings under " + d for d in backup.get("dconf", [])]) +
                  "\n\nWhat's there now is backed up first.")
         dialog.add_response("cancel", "Cancel")
         dialog.add_response("restore", "Restore")
         dialog.set_response_appearance("restore", Adw.ResponseAppearance.SUGGESTED)
 
         def go(d, r):
-            if r != "restore":
+            if r != "restore" or self.busy:
                 return
             self.set_busy(True)
 
             def work():
                 GLib.idle_add(self.restore_done, engine.restore_backup(backup))
-            threading.Thread(target=work, daemon=True).start()
+            threading.Thread(target=work).start()
 
         dialog.connect("response", go)
         dialog.present()
 
     def confirm_delete(self, backup):
+        if self.refuse_if_busy():
+            return
         dialog = Adw.MessageDialog(transient_for=self, heading="Delete this backup?",
                                    body="%s will be deleted for good." % backup["path"])
         dialog.add_response("cancel", "Cancel")
@@ -264,7 +281,7 @@ class Window(Adw.ApplicationWindow):
         dialog.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
 
         def go(d, r):
-            if r != "delete":
+            if r != "delete" or self.busy:
                 return
             try:
                 engine.delete_backup(backup)
@@ -277,9 +294,17 @@ class Window(Adw.ApplicationWindow):
         dialog.present()
 
     # ------------------------------------------------------------ helpers
+    def refuse_if_busy(self):
+        if self.busy:
+            self.toast("Please wait until the restore has finished.")
+        return self.busy
+
     def set_busy(self, busy):
         self.busy = busy
         self.spinner.set_spinning(busy)
+        # Nothing else that touches files may start until this one is done.
+        self.restore_content.set_sensitive(not busy)
+        self.backups_box.set_sensitive(not busy)
         self.update_selection()
 
     def toast(self, text):
