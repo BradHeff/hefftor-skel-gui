@@ -1,12 +1,12 @@
 [Desktop Entry]
-Name=Hefftor Skel GUI
-GenericName=Skel Config Copy
-X-GNOME-FullName=Hefftor Skel GUI
-Comment=Safeguard your configuration
+Name=Restore Defaults
+GenericName=Hefftor Skel GUI
+Comment=Put HefftorLinux settings back the way they were, with backups
 Exec=hefftor-skel-gui
 Icon=hefftorlinux
 Terminal=false
 Type=Application
-Categories=GTK;Settings;Security;X-GNOME-Settings-Panel;X-GNOME-SystemSettings;X-Unity-Settings-Panel;X-XFCE-SettingsDialog;X-XFCE-SystemSettings;
-Keywords=Hefftor;
+Categories=GTK;Settings;
+Keywords=hefftor;skel;reset;restore;defaults;backup;
 StartupNotify=true
+StartupWMClass=com.hefftorlinux.SkelGui
